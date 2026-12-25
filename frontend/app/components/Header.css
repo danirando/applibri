@@ -2,7 +2,7 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(249, 248, 244, 0.97);
+  background: rgba(245, 244, 239, 0.97);
   border-bottom: 2px solid #e5e4dc;
   padding: 0.75rem 1rem;
   backdrop-filter: blur(8px);
@@ -17,25 +17,40 @@
   margin: 0 auto;
 }
 
-.header-brand {
+.header-links {
+  display: flex;
+  align-items: center;
   flex-shrink: 0;
-  color: #285347;
-  font-size: 1.25rem;
-  font-weight: 750;
-  letter-spacing: -0.04em;
-  text-decoration: none;
+  gap: 0.75rem;
 }
 
+.header-separator {
+  width: 1px;
+  height: 1rem;
+  background: #d1d5db;
+}
+
+.header-brand,
 .header-news {
   flex-shrink: 0;
-  color: #4b5563;
-  font-size: 0.875rem;
+  color: #285347;
+  font-family: "Playwrite AU VIC", cursive;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
   text-decoration: none;
   transition: color 160ms ease;
 }
 
+.header-brand:hover,
 .header-news:hover {
-  color: #111827;
+  color: #1f4038;
+}
+
+.header-brand[aria-current="page"],
+.header-news[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .header-search-desktop {
@@ -152,18 +167,6 @@
 
   .header-search-toggle,
   .header-search-mobile {
-    display: none;
-  }
-}
-
-@media (min-width: 768px) {
-  .header-news {
-    display: inline;
-  }
-}
-
-@media (max-width: 767px) {
-  .header-news {
     display: none;
   }
 }

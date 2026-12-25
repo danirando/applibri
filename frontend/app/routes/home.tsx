@@ -81,10 +81,10 @@ function BookCard({ book }: { book: Book }) {
           </div>
         )}
       </div>
-      <p className="mt-2 text-sm md:text-base font-medium line-clamp-2">
+      <p className="mt-2 text-xs md:text-sm font-medium break-words">
         {book.title}
       </p>
-      {author && <p className="text-xs text-gray-500 line-clamp-1">{author}</p>}
+      {author && <p className="text-xs text-gray-500 break-words">{author}</p>}
     </Link>
   );
 }
@@ -95,7 +95,7 @@ function BookGrid({ books }: { books: Book[] }) {
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
+    <div className="grid grid-cols-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
       {books.map((book) => (
         <BookCard key={book.id} book={book} />
       ))}
@@ -107,16 +107,22 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const { trending, bestSellers } = loaderData;
 
   return (
-    <main className="px-4 md:px-8 py-6 max-w-7xl mx-auto">
-      <section className="mb-10">
-        <h2 className="text-xl font-bold mb-4">I più venduti del momento</h2>
-        <BookGrid books={bestSellers} />
-      </section>
+    <main className="bg-[#f9f8f4]">
+      <div className="px-4 md:px-8 py-6 max-w-7xl mx-auto">
+        <section className="mb-10">
+          <h2 className="text-xl font-medium mb-4 text-[#285347]">
+            I più venduti del momento
+          </h2>
+          <BookGrid books={bestSellers} />
+        </section>
 
-      <section>
-        <h2 className="text-xl font-bold mb-4">Letture del momento</h2>
-        <BookGrid books={trending} />
-      </section>
+        <section>
+          <h2 className="text-xl font-medium mb-4 text-[#285347]">
+            Letture del momento
+          </h2>
+          <BookGrid books={trending} />
+        </section>
+      </div>
     </main>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useNavigation } from "react-router";
+import { NavLink, useNavigate, useNavigation } from "react-router";
 import "./Header.css";
 
 export function Header() {
@@ -23,20 +23,18 @@ export function Header() {
   return (
     <header className="header">
       <div className="header-inner">
-        <a href="/" className="header-brand">
-          applibri
-        </a>
-
-        <a
-          href="/news"
-          className="header-news">
-          News
-        </a>
+        <nav className="header-links" aria-label="Navigazione principale">
+          <NavLink to="/" end className="header-brand">
+            applibri
+          </NavLink>
+          <span className="header-separator" aria-hidden="true" />
+          <NavLink to="/news" className="header-news">
+            news
+          </NavLink>
+        </nav>
 
         {/* Search bar: always visible from sm: up */}
-        <form
-          onSubmit={handleSubmit}
-          className="header-search-desktop">
+        <form onSubmit={handleSubmit} className="header-search-desktop">
           <input
             type="text"
             name="q"
@@ -47,11 +45,7 @@ export function Header() {
             type="submit"
             disabled={isSearching}
             className="header-search-button">
-            {isSearching ? (
-              <span className="header-spinner" />
-            ) : (
-              "Cerca"
-            )}
+            {isSearching ? <span className="header-spinner" /> : "Cerca"}
           </button>
         </form>
 
@@ -89,11 +83,7 @@ export function Header() {
             type="submit"
             disabled={isSearching}
             className="header-search-button">
-            {isSearching ? (
-              <span className="header-spinner" />
-            ) : (
-              "Cerca"
-            )}
+            {isSearching ? <span className="header-spinner" /> : "Cerca"}
           </button>
         </form>
       )}
