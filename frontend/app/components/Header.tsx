@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useNavigation } from "react-router";
+import "./Header.css";
 
 export function Header() {
   const [showSearch, setShowSearch] = useState(false);
@@ -20,34 +21,34 @@ export function Header() {
   }
 
   return (
-    <header className="sticky top-0 z-10 bg-white shadow-sm px-4 md:px-8 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <a href="/" className="font-bold text-lg shrink-0">
+    <header className="header">
+      <div className="header-inner">
+        <a href="/" className="header-brand">
           applibri
         </a>
 
         <a
           href="/news"
-          className="hidden md:inline text-sm text-gray-600 hover:text-gray-900 shrink-0">
+          className="header-news">
           News
         </a>
 
         {/* Search bar: always visible from sm: up */}
         <form
           onSubmit={handleSubmit}
-          className="hidden sm:flex flex-1 max-w-md">
+          className="header-search-desktop">
           <input
             type="text"
             name="q"
             placeholder="Cerca libri o autori..."
-            className="flex-1 border border-gray-300 rounded-l-full px-4 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400"
+            className="header-input"
           />
           <button
             type="submit"
             disabled={isSearching}
-            className="bg-gray-800 text-white rounded-r-full px-4 text-sm disabled:opacity-60 flex items-center justify-center min-w-[60px]">
+            className="header-search-button">
             {isSearching ? (
-              <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <span className="header-spinner" />
             ) : (
               "Cerca"
             )}
@@ -58,7 +59,7 @@ export function Header() {
         <button
           type="button"
           onClick={() => setShowSearch((v) => !v)}
-          className="sm:hidden p-2"
+          className="header-search-toggle"
           aria-label="Cerca">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -76,20 +77,20 @@ export function Header() {
 
       {/* Expanded search bar: mobile only, toggled */}
       {showSearch && (
-        <form onSubmit={handleSubmit} className="sm:hidden mt-3 flex">
+        <form onSubmit={handleSubmit} className="header-search-mobile">
           <input
             type="text"
             name="q"
             placeholder="Cerca libri o autori..."
-            className="flex-1 border border-gray-300 rounded-l-full px-4 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400"
+            className="header-input"
             autoFocus
           />
           <button
             type="submit"
             disabled={isSearching}
-            className="bg-gray-800 text-white rounded-r-full px-4 text-sm disabled:opacity-60 flex items-center justify-center min-w-[60px]">
+            className="header-search-button">
             {isSearching ? (
-              <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <span className="header-spinner" />
             ) : (
               "Cerca"
             )}
