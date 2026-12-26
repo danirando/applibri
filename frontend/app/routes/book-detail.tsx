@@ -1,6 +1,8 @@
 import { Link, useLocation } from "react-router";
 import type { Route } from "./+types/book-detail";
 
+import "./book-detail.css";
+
 interface Author {
   id: number;
   name: string;

@@ -1,6 +1,8 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/home";
 
+import "./home.css";
+
 export function meta({}: Route.MetaArgs) {
   return [
     { title: "applibri" },
@@ -115,7 +117,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const { trending, bestSellers } = loaderData;
 
   return (
-    <main className="bg-[#f9f8f4]">
+    <div className="main">
       <div className="px-4 md:px-8 py-6 max-w-7xl mx-auto">
         <section className="mb-10">
           <h2 className="text-xl font-medium mb-4 text-[#285347]">
@@ -131,6 +133,6 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           <BookGrid books={trending} />
         </section>
       </div>
-    </main>
+    </div>
   );
 }

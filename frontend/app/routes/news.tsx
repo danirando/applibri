@@ -1,6 +1,8 @@
 import { useSearchParams } from "react-router";
 import type { Route } from "./+types/news";
 
+import "./news.css";
+
 interface Article {
   id: number;
   title: string;

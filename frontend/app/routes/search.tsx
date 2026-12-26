@@ -6,6 +6,8 @@ import {
 } from "react-router";
 import type { Route } from "./+types/search";
 
+import "./search.css";
+
 interface Author {
   id: number;
   name: string;
