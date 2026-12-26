@@ -5,16 +5,25 @@ namespace App\Jobs;
 use App\Models\Author;
 use App\Models\Book;
 use App\Models\Genre;
+use App\Services\GoogleBooksService;
 use App\Services\OpenLibraryService;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-class ImportBookFromOpenLibrary implements ShouldQueue
+class ImportBookFromOpenLibrary implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
+
+    public int $uniqueFor = 900;
+
+    public function uniqueId(): string
+    {
+        return $this->openLibraryKey;
+    }
 
     /**
      * Create a new job instance.
@@ -27,22 +36,23 @@ class ImportBookFromOpenLibrary implements ShouldQueue
         public array $authorNames = [],
         public ?int $coverId = null,
         public ?string $isbn = null,
-    ) {
-    }
+    ) {}
 
     /**
      * Execute the job.
      */
-    public function handle(OpenLibraryService $openLibraryService): void
+    public function handle(OpenLibraryService $openLibraryService, GoogleBooksService $googleBooksService): void
     {
-        $this->importAndReturnBook($openLibraryService);
+        $this->importAndReturnBook($openLibraryService, $googleBooksService);
     }
 
     /**
      * Import the book and return the existing model when it is already present.
      */
-    public function importAndReturnBook(OpenLibraryService $service): ?Book
-    {
+    public function importAndReturnBook(
+        OpenLibraryService $service,
+        ?GoogleBooksService $googleBooksService = null
+    ): ?Book {
         try {
             // Check if book already exists by external_id or isbn
             $existingBook = Book::where('external_id', $this->openLibraryKey)
@@ -54,6 +64,39 @@ class ImportBookFromOpenLibrary implements ShouldQueue
                 ->first();
 
             if ($existingBook) {
+                if ($existingBook->language !== 'it' || $existingBook->description_language !== 'it') {
+                    $openLibraryEdition = $service->getItalianEdition($this->openLibraryKey);
+                    $editionTitle = $openLibraryEdition['title'] ?? $this->title;
+                    $editionIsbn = $openLibraryEdition['isbn'] ?? $this->isbn;
+                    $googleEdition = $googleBooksService?->getItalianEdition(
+                        $editionIsbn,
+                        $editionTitle,
+                        $this->authorNames
+                    );
+                    $italianTitle = $googleEdition['title'] ?? $openLibraryEdition['title'] ?? null;
+                    $italianDescription = $googleEdition['description']
+                        ?? $openLibraryEdition['description']
+                        ?? null;
+
+                    if ($italianTitle !== null) {
+                        $existingBook->title = $italianTitle;
+                        $existingBook->language = 'it';
+                    }
+
+                    if ($italianDescription !== null) {
+                        $existingBook->description = $italianDescription;
+                        $existingBook->description_language = 'it';
+                    }
+
+                    if ($openLibraryEdition !== null && $editionIsbn !== null) {
+                        $this->setBookIsbn($existingBook, $editionIsbn);
+                    }
+
+                    if ($existingBook->isDirty()) {
+                        $existingBook->save();
+                    }
+                }
+
                 return $existingBook;
             }
 
@@ -61,9 +104,22 @@ class ImportBookFromOpenLibrary implements ShouldQueue
             $details = $service->getWorkDetails($this->openLibraryKey);
             $coverUrl = $service->getCoverUrl($this->coverId, 'L');
             $publishedDate = $service->getEarliestPublishDate($this->openLibraryKey);
+            $openLibraryEdition = $service->getItalianEdition($this->openLibraryKey);
+            $editionTitle = $openLibraryEdition['title'] ?? $this->title;
+            $editionIsbn = $openLibraryEdition['isbn'] ?? $this->isbn;
+            $googleEdition = $googleBooksService?->getItalianEdition(
+                $editionIsbn,
+                $editionTitle,
+                $this->authorNames
+            );
+            $italianTitle = $googleEdition['title'] ?? $openLibraryEdition['title'] ?? null;
+            $italianDescription = $googleEdition['description']
+                ?? $openLibraryEdition['description']
+                ?? null;
+            $isbnToSave = $openLibraryEdition['isbn'] ?? $this->isbn;
 
             // Format ISBN
-            $cleanedIsbn = $this->isbn ? preg_replace('/[^0-9X]/i', '', $this->isbn) : null;
+            $cleanedIsbn = $isbnToSave ? preg_replace('/[^0-9X]/i', '', $isbnToSave) : null;
             $isbn13 = ($cleanedIsbn && strlen($cleanedIsbn) === 13) ? $cleanedIsbn : null;
             $isbn10 = ($cleanedIsbn && strlen($cleanedIsbn) === 10) ? $cleanedIsbn : null;
 
@@ -71,10 +127,21 @@ class ImportBookFromOpenLibrary implements ShouldQueue
                 $isbn13 = $cleanedIsbn;
             }
 
-            return DB::transaction(function () use ($details, $coverUrl, $publishedDate, $isbn13, $isbn10): Book {
+            return DB::transaction(function () use (
+                $details,
+                $coverUrl,
+                $publishedDate,
+                $isbn13,
+                $isbn10,
+                $italianTitle,
+                $italianDescription,
+                $openLibraryEdition
+            ): Book {
                 $book = Book::create([
-                    'title' => $this->title,
-                    'description' => $details['description'] ?? null,
+                    'title' => $italianTitle ?? $this->title,
+                    'description' => $italianDescription ?? $details['description'] ?? null,
+                    'description_language' => $italianDescription !== null ? 'it' : null,
+                    'language' => $italianTitle !== null || $openLibraryEdition !== null ? 'it' : null,
                     'cover_url' => $coverUrl,
                     'published_date' => $publishedDate,
                     'isbn_13' => $isbn13,
@@ -156,5 +223,12 @@ class ImportBookFromOpenLibrary implements ShouldQueue
 
             throw $e;
         }
+    }
+
+    private function setBookIsbn(Book $book, string $isbn): void
+    {
+        $cleanedIsbn = preg_replace('/[^0-9X]/i', '', $isbn);
+        $book->isbn_13 = $cleanedIsbn && strlen($cleanedIsbn) === 13 ? $cleanedIsbn : null;
+        $book->isbn_10 = $cleanedIsbn && strlen($cleanedIsbn) === 10 ? $cleanedIsbn : null;
     }
 }

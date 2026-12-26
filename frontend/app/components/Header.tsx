@@ -40,6 +40,7 @@ export function Header() {
             name="q"
             placeholder="Cerca libri o autori..."
             className="header-input"
+            autoComplete="off"
           />
           <button
             type="submit"
@@ -78,6 +79,7 @@ export function Header() {
             placeholder="Cerca libri o autori..."
             className="header-input"
             autoFocus
+            autoComplete="off"
           />
           <button
             type="submit"

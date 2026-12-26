@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link, useRevalidator, useSearchParams } from "react-router";
+import {
+  Link,
+  useLocation,
+  useRevalidator,
+} from "react-router";
 import type { Route } from "./+types/search";
 
 interface Author {
@@ -37,7 +41,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   try {
     const res = await fetch(
-      `${apiUrl}/books/search?q=${encodeURIComponent(q)}`
+      `${apiUrl}/books/search?q=${encodeURIComponent(q)}`,
     );
     if (!res.ok) return { q, local: [], external: [] };
     const json = await res.json();
@@ -45,6 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       q,
       local: json.local?.data ?? [],
       external: json.external ?? [],
+      importError: json.import_error ?? null,
     };
   } catch {
     return { q, local: [], external: [] };
@@ -64,9 +69,10 @@ function BookCoverCard({
   isImporting: boolean;
   href?: string;
 }) {
+  const location = useLocation();
   const content = (
-    <>
-      <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-gray-200">
+    <div className="group flex min-w-0 items-start gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-white/70">
+      <div className="relative h-[84px] w-14 shrink-0 overflow-hidden rounded bg-gray-200">
         {coverUrl ? (
           <img
             src={coverUrl}
@@ -74,68 +80,97 @@ function BookCoverCard({
             className="w-full h-full object-cover"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-400">
+          <div className="flex h-full w-full items-center justify-center text-gray-400">
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              width="32"
-              height="32"
+              width="24"
+              height="24"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.5"
-            >
+              strokeWidth="1.5">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
             </svg>
           </div>
         )}
+      </div>
+      <div className="min-w-0 pt-0.5">
+        <p className="line-clamp-2 break-words text-base font-semibold leading-snug text-gray-900 sm:text-lg">
+          {title}
+        </p>
+        {authorLabel && (
+          <p className="mt-1 line-clamp-1 text-sm text-gray-600">
+            {authorLabel}
+          </p>
+        )}
         {isImporting && (
-          <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
-            <div className="w-6 h-6 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
-          </div>
+          <p className="mt-2 flex items-center gap-2 text-xs text-amber-700">
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" />
+            Importazione in corso...
+          </p>
         )}
       </div>
-      <p className="mt-2 text-sm md:text-base font-medium line-clamp-2">
-        {title}
-      </p>
-      {authorLabel && (
-        <p className="text-xs text-gray-500 line-clamp-1">{authorLabel}</p>
-      )}
-      {isImporting && (
-        <p className="text-xs text-amber-600 mt-0.5">Importazione in corso...</p>
-      )}
-    </>
+    </div>
   );
 
   if (href) {
     return (
-      <Link to={href} className="block">
+      <Link
+        to={href}
+        state={{ from: `${location.pathname}${location.search}` }}
+        className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#285347]">
         {content}
       </Link>
     );
   }
 
-  return <div>{content}</div>;
+  return content;
 }
 
 export default function SearchPage({ loaderData }: Route.ComponentProps) {
-  const { q, local, external } = loaderData;
-  const [searchParams] = useSearchParams();
+  const { q, local, external, importError } = loaderData;
   const revalidator = useRevalidator();
 
   const stillImporting = external.some((b: ExternalBook) => b.importing);
 
-  // Poll every 3s while some external results are still importing,
-  // so they migrate into "local" once the background job finishes.
+  const [timedOutQuery, setTimedOutQuery] = useState<string | null>(null);
+  const [pollAttempts, setPollAttempts] = useState(0);
+  const importTimedOut = timedOutQuery === q;
+  const shouldPoll = stillImporting && !importError && !importTimedOut;
+
   useEffect(() => {
-    if (!stillImporting) return;
+    setPollAttempts(0);
+    setTimedOutQuery(null);
+  }, [q]);
 
-    const interval = setInterval(() => {
+  useEffect(() => {
+    if (!stillImporting || importError || importTimedOut) return;
+
+    const timeout = window.setTimeout(() => {
+      setTimedOutQuery(q);
+    }, 60_000);
+
+    return () => window.clearTimeout(timeout);
+  }, [stillImporting, importError, importTimedOut, q]);
+
+  useEffect(() => {
+    if (!shouldPoll || revalidator.state !== "idle" || pollAttempts >= 5) return;
+
+    const delay = Math.min(3000 * 2 ** pollAttempts, 15_000);
+    const timeout = window.setTimeout(() => {
+      setPollAttempts((attempts) => attempts + 1);
       revalidator.revalidate();
-    }, 3000);
+    }, delay);
 
-    return () => clearInterval(interval);
-  }, [stillImporting, revalidator]);
+    return () => window.clearTimeout(timeout);
+  }, [
+    shouldPoll,
+    q,
+    revalidator.state,
+    revalidator.revalidate,
+    pollAttempts,
+  ]);
 
   const totalResults = local.length + external.length;
 
@@ -145,15 +180,26 @@ export default function SearchPage({ loaderData }: Route.ComponentProps) {
         Risultati per &ldquo;{q}&rdquo;
       </h1>
 
-      {totalResults === 0 && (
-        <p className="text-sm text-gray-500 mt-4">
-          Nessun risultato trovato.
+      {importError === "queue_worker_inactive" && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          Importazione non disponibile. Avvia il worker e riprova.
         </p>
       )}
 
-         {totalResults > 0 && (
+      {importTimedOut && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          Importazione non completata. Verifica che il worker sia attivo e
+          riprova.
+        </p>
+      )}
+
+      {totalResults === 0 && (
+        <p className="text-sm text-gray-500 mt-4">Nessun risultato trovato.</p>
+      )}
+
+      {totalResults > 0 && (
         <section className="mt-6">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
+          <div className="grid max-w-4xl grid-cols-1 gap-1">
             {local.map((book: LocalBook) => (
               <BookCoverCard
                 key={`local-${book.id}`}

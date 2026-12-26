@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Jobs\ImportBookFromOpenLibrary;
 use App\Models\BestSeller;
 use App\Models\Book;
+use App\Services\GoogleBooksService;
 use App\Services\NytBooksService;
 use App\Services\OpenLibraryService;
 use Illuminate\Console\Command;
@@ -19,7 +20,8 @@ class NewestBooksSync extends Command
 
     public function handle(
         NytBooksService $nytBooksService,
-        OpenLibraryService $openLibraryService
+        OpenLibraryService $openLibraryService,
+        GoogleBooksService $googleBooksService
     ): int {
         $reviews = $nytBooksService->getCurrentBestSellers(
             listName: 'combined-print-and-e-book-fiction',
@@ -83,19 +85,24 @@ class NewestBooksSync extends Command
                     authorNames: $matchingResult['author_names'] ?: [$review['author']],
                     coverId: $matchingResult['cover_id'],
                     isbn: $isbn13,
-                ))->importAndReturnBook($openLibraryService);
+                ))->importAndReturnBook($openLibraryService, $googleBooksService);
+            } elseif ($book && ($book->language !== 'it' || $book->description_language !== 'it')) {
+                $book = (new ImportBookFromOpenLibrary(
+                    openLibraryKey: $book->external_id ?? 'isbn:'.$isbn13,
+                    title: $review['title'],
+                    authorNames: [$review['author']],
+                    isbn: $isbn13,
+                ))->importAndReturnBook($openLibraryService, $googleBooksService) ?? $book;
             }
 
             if ($book) {
                 $imported++;
 
-                BestSeller::updateOrCreate(
-                    [
-                        'book_id' => $book->id,
-                        'list_name' => 'nyt',
-                        'week_date' => today()->toDateString(),
-                    ],
-                    ['rank' => $processed]
+                BestSeller::syncForListDate(
+                    $book->id,
+                    'nyt',
+                    $processed,
+                    today()->toDateString()
                 );
             }
         }
@@ -112,5 +119,4 @@ class NewestBooksSync extends Command
 
         return trim($normalized ?? '');
     }
-
 }

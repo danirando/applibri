@@ -15,6 +15,7 @@ class Book extends Model
         'title',
         'subtitle',
         'description',
+        'description_language',
         'cover_url',
         'isbn_13',
         'isbn_10',

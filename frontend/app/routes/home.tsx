@@ -57,8 +57,10 @@ function BookCard({ book }: { book: Book }) {
   const author = book.authors?.[0]?.name;
 
   return (
-    <Link to={`/books/${book.id}`} className="group block">
-      <div className="aspect-[2/3] w-full rounded-lg overflow-hidden bg-gray-200 transition-transform sm:group-hover:scale-105">
+    <Link
+      to={`/books/${book.id}`}
+      className="group flex min-w-0 items-start gap-3 rounded-lg p-2 transition-colors hover:bg-white/70">
+      <div className="h-[72px] w-12 shrink-0 overflow-hidden rounded bg-gray-200">
         {book.cover_url ? (
           <img
             src={book.cover_url}
@@ -66,11 +68,11 @@ function BookCard({ book }: { book: Book }) {
             className="w-full h-full object-cover"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-400">
+          <div className="flex h-full w-full items-center justify-center text-gray-400">
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              width="32"
-              height="32"
+              width="24"
+              height="24"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -81,10 +83,16 @@ function BookCard({ book }: { book: Book }) {
           </div>
         )}
       </div>
-      <p className="mt-2 text-xs md:text-sm font-medium break-words">
-        {book.title}
-      </p>
-      {author && <p className="text-xs text-gray-500 break-words">{author}</p>}
+      <div className="min-w-0 pt-0.5">
+        <p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-gray-900 sm:text-base">
+          {book.title}
+        </p>
+        {author && (
+          <p className="mt-1 line-clamp-1 break-words text-sm text-gray-600">
+            {author}
+          </p>
+        )}
+      </div>
     </Link>
   );
 }
@@ -95,7 +103,7 @@ function BookGrid({ books }: { books: Book[] }) {
   }
 
   return (
-    <div className="grid grid-cols-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4">
+    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-x-8">
       {books.map((book) => (
         <BookCard key={book.id} book={book} />
       ))}

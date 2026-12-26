@@ -14,6 +14,11 @@ class OpenLibraryService
     protected int $timeout = 5;
 
     /**
+     * @var array<string, array<int, array<string, mixed>>>
+     */
+    private array $editionCache = [];
+
+    /**
      * Search books on Open Library.
      *
      * @return array<int, array{
@@ -281,63 +286,146 @@ class OpenLibraryService
      */
     public function getEarliestPublishDate(string $openLibraryKey): ?string
     {
-        try {
-            $key = '/'.ltrim($openLibraryKey, '/');
-            $url = "{$this->baseUrl}{$key}/editions.json";
+        $earliest = null;
 
-            $response = Http::timeout($this->timeout)->get($url, [
-                'limit' => 50,
+        foreach ($this->getWorkEditions($openLibraryKey) as $entry) {
+            $rawDate = $entry['publish_date'] ?? null;
+            if (! is_string($rawDate) || trim($rawDate) === '') {
+                continue;
+            }
+
+            $trimmed = trim($rawDate);
+
+            try {
+                $parsed = Carbon::parse($trimmed)->startOfDay();
+            } catch (Throwable) {
+                if (preg_match('/\b(\d{4})\b/', $trimmed, $matches)) {
+                    try {
+                        $parsed = Carbon::createFromDate((int) $matches[1], 1, 1)->startOfDay();
+                    } catch (Throwable) {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+            }
+
+            if ($parsed->year >= 1000 && $parsed->year <= 2100) {
+                if ($earliest === null || $parsed->lt($earliest)) {
+                    $earliest = $parsed;
+                }
+            }
+        }
+
+        return $earliest ? $earliest->format('Y-m-d') : null;
+    }
+
+    /**
+     * Get a real Italian edition linked to an Open Library work.
+     *
+     * @return array{title: string, description: string|null, isbn: string|null}|null
+     */
+    public function getItalianEdition(string $openLibraryKey): ?array
+    {
+        $bestEdition = null;
+        $bestScore = -1;
+
+        foreach ($this->getWorkEditions($openLibraryKey) as $entry) {
+            $languages = $entry['languages'] ?? [];
+            $isItalian = is_array($languages) && collect($languages)->contains(
+                fn ($language): bool => is_array($language)
+                    && in_array($language['key'] ?? null, ['/languages/ita', 'ita'], true)
+            );
+            $title = $entry['title'] ?? null;
+
+            if (! $isItalian || ! is_string($title) || trim($title) === '') {
+                continue;
+            }
+
+            $rawDescription = $entry['description'] ?? null;
+            $description = is_string($rawDescription)
+                ? $rawDescription
+                : (is_array($rawDescription) && is_string($rawDescription['value'] ?? null)
+                    ? $rawDescription['value']
+                    : null);
+            $description = $description !== null ? $this->cleanDescription($description) : null;
+            $description = $description !== '' ? $description : null;
+            $isbn = $this->firstValidIsbn($entry['isbn_13'] ?? [], 13)
+                ?? $this->firstValidIsbn($entry['isbn_10'] ?? [], 10);
+            $score = ($description !== null ? 2 : 0) + ($isbn !== null ? 1 : 0);
+
+            if ($score <= $bestScore) {
+                continue;
+            }
+
+            $bestScore = $score;
+            $bestEdition = [
+                'title' => trim($title),
+                'description' => $description,
+                'isbn' => $isbn,
+            ];
+        }
+
+        return $bestEdition;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function getWorkEditions(string $openLibraryKey): array
+    {
+        $key = '/'.ltrim($openLibraryKey, '/');
+
+        if (array_key_exists($key, $this->editionCache)) {
+            return $this->editionCache[$key];
+        }
+
+        try {
+            $response = Http::timeout($this->timeout)->get("{$this->baseUrl}{$key}/editions.json", [
+                'limit' => 100,
             ]);
 
             if ($response->failed()) {
-                Log::warning('OpenLibrary getEarliestPublishDate request failed', [
+                Log::warning('OpenLibrary editions request failed', [
                     'key' => $openLibraryKey,
                     'status' => $response->status(),
                 ]);
 
-                return null;
+                return $this->editionCache[$key] = [];
             }
 
             $entries = $response->json('entries', []);
-            $earliest = null;
 
-            foreach ($entries as $entry) {
-                $rawDate = $entry['publish_date'] ?? null;
-                if (! is_string($rawDate) || trim($rawDate) === '') {
-                    continue;
-                }
-
-                $trimmed = trim($rawDate);
-
-                try {
-                    $parsed = Carbon::parse($trimmed)->startOfDay();
-                } catch (Throwable) {
-                    if (preg_match('/\b(\d{4})\b/', $trimmed, $matches)) {
-                        try {
-                            $parsed = Carbon::createFromDate((int) $matches[1], 1, 1)->startOfDay();
-                        } catch (Throwable) {
-                            continue;
-                        }
-                    } else {
-                        continue;
-                    }
-                }
-
-                if ($parsed->year >= 1000 && $parsed->year <= 2100) {
-                    if ($earliest === null || $parsed->lt($earliest)) {
-                        $earliest = $parsed;
-                    }
-                }
-            }
-
-            return $earliest ? $earliest->format('Y-m-d') : null;
+            return $this->editionCache[$key] = is_array($entries)
+                ? array_values(array_filter($entries, 'is_array'))
+                : [];
         } catch (Throwable $e) {
-            Log::warning('OpenLibrary getEarliestPublishDate exception', [
+            Log::warning('OpenLibrary editions request exception', [
                 'key' => $openLibraryKey,
                 'error' => $e->getMessage(),
             ]);
 
+            return $this->editionCache[$key] = [];
+        }
+    }
+
+    /**
+     * @param  mixed  $isbns
+     */
+    private function firstValidIsbn(mixed $isbns, int $length): ?string
+    {
+        if (! is_array($isbns)) {
             return null;
         }
+
+        foreach ($isbns as $isbn) {
+            $cleaned = preg_replace('/[^0-9X]/i', '', (string) $isbn);
+
+            if (is_string($cleaned) && strlen($cleaned) === $length) {
+                return strtoupper($cleaned);
+            }
+        }
+
+        return null;
     }
 }

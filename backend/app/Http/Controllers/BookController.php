@@ -3,20 +3,28 @@
 namespace App\Http\Controllers;
 
 use App\Http\Resources\BookResource;
+use App\Jobs\ImportBookFromGoogleBooks;
 use App\Jobs\ImportBookFromOpenLibrary;
+use App\Models\Author;
 use App\Models\Book;
+use App\Services\GoogleBooksService;
 use App\Services\OpenLibraryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class BookController extends Controller
 {
     /**
      * Search books in local database, and fetch from Open Library if few results are found.
      */
-    public function search(Request $request, OpenLibraryService $openLibraryService): JsonResponse
-    {
+    public function search(
+        Request $request,
+        OpenLibraryService $openLibraryService,
+        GoogleBooksService $googleBooksService
+    ): JsonResponse {
         $query = trim((string) $request->query('q', ''));
 
         if ($query === '') {
@@ -28,43 +36,91 @@ class BookController extends Controller
             ], 422);
         }
 
+        $matchingAuthorIds = $this->matchingAuthorIds($query);
         $localBooks = Book::with(['authors', 'genres'])
-            ->where(function ($q) use ($query) {
+            ->where(function ($q) use ($query, $matchingAuthorIds) {
                 $q->where('title', 'like', "%{$query}%")
                     ->orWhere('subtitle', 'like', "%{$query}%")
                     ->orWhereHas('authors', function ($authorQuery) use ($query) {
                         $authorQuery->where('name', 'like', "%{$query}%");
                     });
+
+                if ($matchingAuthorIds !== []) {
+                    $q->orWhereHas(
+                        'authors',
+                        fn ($authorQuery) => $authorQuery->whereIn('authors.id', $matchingAuthorIds)
+                    );
+                }
             })
             ->paginate(15);
 
         $externalResults = [];
 
-        // If fewer than 5 results exist locally, search Open Library
-        $openLibraryResults = $openLibraryService->search($query);
+        $googleResults = Cache::remember(
+            'google-books-search:'.sha1(mb_strtolower($query)),
+            now()->addSeconds(60),
+            fn (): array => $googleBooksService->searchItalianBooks($query)
+        );
+        $isGoogleSearch = $googleResults !== [];
+        $searchResults = $isGoogleSearch
+            ? $googleResults
+            : Cache::remember(
+                'open-library-search:'.sha1(mb_strtolower($query)),
+                now()->addSeconds(60),
+                fn (): array => $openLibraryService->search($query)
+            );
 
-        if (! empty($openLibraryResults)) {
-            $keys = array_filter(array_column($openLibraryResults, 'open_library_key'));
-            $existingKeys = Book::whereIn('external_id', $keys)->pluck('external_id')->toArray();
+        $workerActive = Cache::has('books-import-worker-heartbeat');
+        $importError = null;
 
-            foreach ($openLibraryResults as $result) {
-                $key = $result['open_library_key'] ?? null;
-                $isAlreadyInDb = $key && in_array($key, $existingKeys, true);
+        if ($searchResults !== []) {
+            $keys = array_filter(array_map(
+                fn (array $result): ?string => $isGoogleSearch
+                    ? 'google_books:'.$result['google_books_id']
+                    : ($result['open_library_key'] ?? null),
+                $searchResults
+            ));
+            $isbn13s = array_filter(array_column($searchResults, 'isbn_13'));
+            $isbn10s = array_filter(array_column($searchResults, 'isbn_10'));
+            $existingBooks = Book::query()
+                ->whereIn('external_id', $keys)
+                ->orWhereIn('isbn_13', $isbn13s)
+                ->orWhereIn('isbn_10', $isbn10s)
+                ->get();
 
-                // Already imported (and already shown among local results): skip entirely,
-                // don't duplicate it and don't re-dispatch the import job.
-                if ($isAlreadyInDb) {
-                    continue;
+            foreach ($searchResults as $result) {
+                $key = $isGoogleSearch
+                    ? 'google_books:'.$result['google_books_id']
+                    : ($result['open_library_key'] ?? null);
+                $isbn13 = $result['isbn_13'] ?? null;
+                $isbn10 = $result['isbn_10'] ?? null;
+                $existingBook = $existingBooks->first(
+                    fn (Book $book): bool => ($key !== null && $book->external_id === $key)
+                        || ($isbn13 !== null && $book->isbn_13 === $isbn13)
+                        || ($isbn10 !== null && $book->isbn_10 === $isbn10)
+                );
+                $dispatchCacheKey = $key ? 'book-import-dispatched:'.sha1($key) : null;
+                $recentlyDispatched = $dispatchCacheKey !== null && Cache::has($dispatchCacheKey);
+                $needsImport = ! $existingBook
+                    || $existingBook->language !== 'it'
+                    || (! $isGoogleSearch && $existingBook->description_language !== 'it')
+                    || ($isGoogleSearch && $existingBook->title !== $result['title'])
+                    || (
+                        ($result['description'] ?? null) !== null
+                        && $existingBook->description_language !== 'it'
+                    );
+
+                if ($needsImport && $key !== null) {
+                    if (! $workerActive) {
+                        $importError = 'queue_worker_inactive';
+                    } elseif (! $recentlyDispatched) {
+                        $this->dispatchImport($result, $key, $isGoogleSearch);
+                        Cache::put($dispatchCacheKey, true, now()->addSeconds(60));
+                    }
                 }
 
-                if ($key) {
-                    ImportBookFromOpenLibrary::dispatch(
-                        $key,
-                        $result['title'],
-                        $result['author_names'],
-                        $result['cover_id'],
-                        $result['isbn']
-                    );
+                if ($existingBook) {
+                    continue;
                 }
 
                 $externalResults[] = [
@@ -72,7 +128,7 @@ class BookController extends Controller
                     'author_names' => $result['author_names'],
                     'cover_url' => $result['cover_url'],
                     'open_library_key' => $key,
-                    'importing' => true,
+                    'importing' => $key !== null && $workerActive,
                 ];
             }
         }
@@ -80,7 +136,76 @@ class BookController extends Controller
         return response()->json([
             'local' => BookResource::collection($localBooks)->response()->getData(true),
             'external' => $externalResults,
+            'import_error' => $importError,
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     */
+    private function dispatchImport(array $result, string $key, bool $isGoogleSearch): void
+    {
+        if ($isGoogleSearch) {
+            ImportBookFromGoogleBooks::dispatch(
+                $result['google_books_id'],
+                $result['title'],
+                $result['author_names'],
+                $result['description'],
+                $result['cover_url'],
+                $result['isbn_13'],
+                $result['isbn_10']
+            );
+
+            return;
+        }
+
+        ImportBookFromOpenLibrary::dispatch(
+            $key,
+            $result['title'],
+            $result['author_names'],
+            $result['cover_id'],
+            $result['isbn']
+        );
+    }
+
+    /**
+     * Match author names despite accents when the database collation does not.
+     *
+     * @return array<int, int>
+     */
+    private function matchingAuthorIds(string $query): array
+    {
+        $tokens = preg_split('/[^a-z0-9]+/', mb_strtolower(Str::ascii($query))) ?: [];
+        $tokens = array_values(array_filter($tokens, fn (string $token): bool => $token !== ''));
+        $lookupToken = collect($tokens)
+            ->filter(fn (string $token): bool => strlen($token) >= 2)
+            ->sortByDesc(fn (string $token): int => strlen($token))
+            ->first();
+
+        if ($tokens === [] || ! is_string($lookupToken)) {
+            return [];
+        }
+
+        return Author::query()
+            ->where('name', 'like', "%{$lookupToken}%")
+            ->get(['id', 'name'])
+            ->filter(function (Author $author) use ($tokens): bool {
+                $normalizedName = $this->normalizeSearchText($author->name);
+
+                foreach ($tokens as $token) {
+                    if ($token !== '' && ! str_contains($normalizedName, $token)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            })
+            ->modelKeys();
+    }
+
+    private function normalizeSearchText(string $value): string
+    {
+        return preg_replace('/[^a-z0-9]/', '', mb_strtolower(Str::ascii($value))) ?? '';
     }
 
     /**

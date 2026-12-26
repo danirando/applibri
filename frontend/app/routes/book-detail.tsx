@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Route } from "./+types/book-detail";
 
 interface Author {
@@ -24,9 +24,7 @@ interface BookDetail {
 }
 
 export function meta({ data }: { data?: { book: BookDetail } }) {
-  return [
-    { title: data?.book ? `${data.book.title} - applibri` : "applibri" },
-  ];
+  return [{ title: data?.book ? `${data.book.title} - applibri` : "applibri" }];
 }
 
 export async function loader({ params }: Route.LoaderArgs) {
@@ -49,20 +47,34 @@ export async function loader({ params }: Route.LoaderArgs) {
 export default function BookDetailPage({ loaderData }: Route.ComponentProps) {
   const { book } = loaderData;
 
+  const location = useLocation();
+  const state = location.state;
+
+  const from =
+    typeof state === "object" && state !== null && "from" in state
+      ? state.from
+      : null;
+
+  const backTo =
+    typeof from === "string" && from.startsWith("/search?") ? from : "/";
+
   const year = book.published_date
     ? new Date(book.published_date).getFullYear()
     : null;
 
   return (
-    <main className="px-4 md:px-8 py-6 max-w-4xl mx-auto">
-      <Link to="/" className="text-sm text-gray-500 hover:underline">
-        &larr; Torna alla home
+    <main className="mx-auto max-w-5xl px-4 py-6 md:px-8">
+      <Link to={backTo} className="text-sm text-gray-500 hover:underline">
+        &larr;{" "}
+        {backTo.startsWith("/search?")
+          ? "Torna ai risultati"
+          : "Torna alla home"}
       </Link>
 
-      <div className="mt-4 flex flex-col sm:flex-row gap-6">
+      <div className="mt-6 grid grid-cols-[64px_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[80px_minmax(0,1fr)] sm:gap-6">
         {/* Cover */}
-        <div className="w-40 sm:w-48 shrink-0 mx-auto sm:mx-0">
-          <div className="aspect-[2/3] w-full rounded-lg overflow-hidden bg-gray-200">
+        <div className="w-16 shrink-0 sm:w-20">
+          <div className="aspect-[2/3] w-full overflow-hidden rounded bg-gray-200">
             {book.cover_url ? (
               <img
                 src={book.cover_url}
@@ -70,16 +82,15 @@ export default function BookDetailPage({ loaderData }: Route.ComponentProps) {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-gray-400">
+              <div className="flex h-full w-full items-center justify-center text-gray-400">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
-                  width="40"
-                  height="40"
+                  width="28"
+                  height="28"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.5"
-                >
+                  strokeWidth="1.5">
                   <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
                   <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
                 </svg>
@@ -88,21 +99,24 @@ export default function BookDetailPage({ loaderData }: Route.ComponentProps) {
           </div>
         </div>
 
-       {/* Info */}
-<div className="flex-1 min-w-0">
-          <h1 className="text-2xl md:text-3xl font-bold">{book.title}</h1>
+        {/* Info */}
+        <div className="flex-1 min-w-0">
+          <h1 className="text-2xl font-bold leading-tight text-gray-950 sm:text-3xl md:text-4xl">
+            {book.title}
+          </h1>
           {book.subtitle && (
-            <p className="text-lg text-gray-500 mt-1">{book.subtitle}</p>
-          )}
-
-          {book.authors.length > 0 && (
-            <p className="mt-2 text-gray-700">
-              di{" "}
-              {book.authors.map((a) => a.name).join(", ")}
+            <p className="mt-2 text-base text-gray-600 sm:text-lg">
+              {book.subtitle}
             </p>
           )}
 
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
+          {book.authors.length > 0 && (
+            <p className="mt-2 text-base text-gray-700 sm:text-lg">
+              di {book.authors.map((a) => a.name).join(", ")}
+            </p>
+          )}
+
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
             {year && <span>{year}</span>}
             {book.page_count && <span>{book.page_count} pagine</span>}
           </div>
@@ -112,21 +126,24 @@ export default function BookDetailPage({ loaderData }: Route.ComponentProps) {
               {book.genres.map((g) => (
                 <span
                   key={g.id}
-                  className="text-xs bg-gray-100 text-gray-700 px-2 py-1 rounded-full"
-                >
+                  className="text-xs bg-gray-100 text-gray-700 px-2 py-1 rounded-full">
                   {g.name}
                 </span>
               ))}
             </div>
           )}
 
-          {book.description && (
-            <p className="mt-5 text-sm md:text-base text-gray-800 whitespace-pre-line">
-              {book.description}
-            </p>
-          )}
         </div>
       </div>
+
+      {book.description && (
+        <section className="mt-8 max-w-[68ch]">
+          <h2 className="mb-2 text-lg font-semibold text-[#285347]">Trama</h2>
+          <p className="whitespace-pre-line text-base leading-7 text-gray-800 sm:text-lg sm:leading-8">
+            {book.description}
+          </p>
+        </section>
+      )}
     </main>
   );
 }
