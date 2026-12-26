@@ -16,7 +16,10 @@ class BestSellerController extends Controller
         $latestWeekDates = BestSeller::query()
             ->selectRaw('list_name, MAX(week_date) as week_date')
             ->groupBy('list_name')
-            ->pluck('week_date', 'list_name');
+            ->pluck('week_date', 'list_name')
+            ->map(static fn ($weekDate): string => $weekDate instanceof \DateTimeInterface
+                ? $weekDate->format('Y-m-d')
+                : \Illuminate\Support\Carbon::parse($weekDate)->toDateString());
 
         if ($latestWeekDates->isEmpty()) {
             return response()->json([

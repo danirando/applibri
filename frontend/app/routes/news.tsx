@@ -61,7 +61,10 @@ function ArticleCard({ article }: { article: Article }) {
           <span>&middot;</span>
           <span>{date}</span>
         </div>
-        <h3 className="font-semibold text-base mb-1 line-clamp-2">
+        <h3
+          className={`font-semibold text-base mb-1 ${
+            article.language === "en" ? "" : "line-clamp-2"
+          }`}>
           {article.title}
         </h3>
         {article.excerpt && (

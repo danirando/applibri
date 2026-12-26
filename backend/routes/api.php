@@ -16,6 +16,7 @@ Route::get('/articles', [ArticleController::class, 'index']);
 Route::get('/best-sellers', [BestSellerController::class, 'index']);
 
 Route::prefix('books')->group(function () {
+    Route::get('/suggestions', [BookController::class, 'suggestions']);
     Route::get('/search', [BookController::class, 'search']);
     Route::get('/latest', [BookController::class, 'latest']);
     Route::get('/{id}', [BookController::class, 'show'])->whereNumber('id');

@@ -89,7 +89,7 @@ class GoogleBooksService
                 if (! $this->queryMatchesAuthors($query, $authors)) {
                     continue;
                 }
-            } elseif ($this->titleSimilarity($query, $edition['title']) === null) {
+            } elseif (! $this->matchesBookSearchQuery($query, $edition['title'], $authors)) {
                 continue;
             }
 
@@ -372,6 +372,32 @@ class GoogleBooksService
         }
 
         return null;
+    }
+
+    /**
+     * Match combined title and author queries without accepting a shared title token alone.
+     *
+     * @param  array<int, mixed>  $authors
+     */
+    public function matchesBookSearchQuery(string $query, string $title, array $authors): bool
+    {
+        $queryTokens = $this->titleTokens($query);
+        $authorTokens = [];
+
+        foreach ($authors as $author) {
+            if (is_string($author)) {
+                $authorTokens = array_merge($authorTokens, $this->titleTokens($author));
+            }
+        }
+
+        if (array_intersect($queryTokens, $authorTokens) !== []) {
+            return array_diff(
+                $queryTokens,
+                array_merge($this->titleTokens($title), $authorTokens)
+            ) === [];
+        }
+
+        return $this->titleSimilarity($query, $title) !== null;
     }
 
     /**

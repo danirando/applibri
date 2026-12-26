@@ -193,6 +193,33 @@ class GoogleBooksServiceTest extends TestCase
         Http::assertSent(fn ($request): bool => $request['langRestrict'] === 'it');
     }
 
+    public function test_combined_author_and_title_search_rejects_a_shared_title_word_from_an_unrelated_author(): void
+    {
+        config(['services.google_books.api_key' => 'test-key']);
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes*' => Http::response([
+                'items' => [
+                    ['id' => 'riccardino', 'volumeInfo' => [
+                        'title' => 'Riccardino',
+                        'authors' => ['Andrea Camilleri'],
+                        'language' => 'it',
+                    ]],
+                    ['id' => 'zibaldone', 'volumeInfo' => [
+                        'title' => 'Zibaldone per una terza repubblica',
+                        'authors' => ['Riccardino Massa'],
+                        'language' => 'it',
+                    ]],
+                ],
+            ]),
+        ]);
+
+        $books = app(GoogleBooksService::class)->searchItalianBooks('Andrea Camilleri Riccardino');
+
+        $this->assertCount(1, $books);
+        $this->assertSame('Riccardino', $books[0]['title']);
+        $this->assertSame(['Andrea Camilleri'], $books[0]['author_names']);
+    }
+
     public function test_a_rate_limited_isbn_search_does_not_block_or_retry_the_import_lookup(): void
     {
         Http::fake([

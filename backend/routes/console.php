@@ -8,6 +8,6 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('articles:fetch')->everyThreeHours();
+Schedule::command('articles:fetch')->daily();
 Schedule::command('books:sync-popular')->daily();
 Schedule::command('books:sync-newest')->daily();

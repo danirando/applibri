@@ -79,6 +79,28 @@ class BestSellerSyncTest extends TestCase
         );
     }
 
+    public function test_best_sellers_endpoint_returns_date_only_values_for_each_list(): void
+    {
+        $book = $this->createItalianBook();
+        BestSeller::create([
+            'book_id' => $book->id,
+            'list_name' => 'nyt',
+            'rank' => 1,
+            'week_date' => '2026-12-26',
+        ]);
+        BestSeller::create([
+            'book_id' => $book->id,
+            'list_name' => 'popular',
+            'rank' => 1,
+            'week_date' => '2026-12-26',
+        ]);
+
+        $this->getJson('/api/best-sellers')
+            ->assertOk()
+            ->assertJsonPath('week_date.nyt', '2026-12-26')
+            ->assertJsonPath('week_date.popular', '2026-12-26');
+    }
+
     private function createItalianBook(?string $externalId = null, ?string $isbn = null): Book
     {
         return Book::create([

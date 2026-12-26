@@ -157,7 +157,7 @@ class ImportBookDescriptionTest extends TestCase
                 'isbn' => '9788812345678',
             ]]);
         $this->app->instance(OpenLibraryService::class, $openLibraryService);
-        $googleBooksService = Mockery::mock(GoogleBooksService::class);
+        $googleBooksService = Mockery::mock(GoogleBooksService::class)->makePartial();
         $googleBooksService->shouldReceive('searchItalianBooks')
             ->once()
             ->with('Titolo')
@@ -171,6 +171,54 @@ class ImportBookDescriptionTest extends TestCase
 
         Queue::assertPushed(ImportBookFromOpenLibrary::class, fn (ImportBookFromOpenLibrary $job): bool => $job->openLibraryKey === '/works/OL123W');
         $this->assertCount(1, Queue::pushed(ImportBookFromOpenLibrary::class));
+    }
+
+    public function test_search_filters_irrelevant_open_library_results_for_combined_author_and_title_queries(): void
+    {
+        $query = 'Andrea Camilleri Riccardino';
+        $localBook = Book::create(['title' => 'Riccardino']);
+        $localBook->authors()->attach(Author::create(['name' => 'Andrea Camilleri']));
+        $unrelatedLocalBook = Book::create(['title' => 'Zibaldone per una terza repubblica']);
+        $unrelatedLocalBook->authors()->attach(Author::create(['name' => 'Riccardino Massa']));
+        Queue::fake();
+
+        $openLibraryService = Mockery::mock(OpenLibraryService::class);
+        $openLibraryService->shouldReceive('search')
+            ->once()
+            ->with($query)
+            ->andReturn([
+                [
+                    'title' => 'Riccardino',
+                    'author_names' => ['Andrea Camilleri'],
+                    'cover_url' => null,
+                    'open_library_key' => '/works/OL1W',
+                    'isbn' => null,
+                ],
+                [
+                    'title' => 'Zibaldone per una terza repubblica',
+                    'author_names' => ['Riccardino Massa'],
+                    'cover_url' => null,
+                    'open_library_key' => '/works/OL2W',
+                    'isbn' => null,
+                ],
+            ]);
+        $this->app->instance(OpenLibraryService::class, $openLibraryService);
+
+        $googleBooksService = Mockery::mock(GoogleBooksService::class)->makePartial();
+        $googleBooksService->shouldReceive('searchItalianBooks')
+            ->once()
+            ->with($query)
+            ->andReturn([]);
+        $this->app->instance(GoogleBooksService::class, $googleBooksService);
+
+        $this->getJson('/api/books/search?q='.urlencode($query))
+            ->assertOk()
+            ->assertJsonCount(1, 'local.data')
+            ->assertJsonPath('local.data.0.id', $localBook->id)
+            ->assertJsonPath('local.data.0.title', 'Riccardino')
+            ->assertJsonCount(1, 'external')
+            ->assertJsonPath('external.0.title', 'Riccardino')
+            ->assertJsonPath('external.0.author_names.0', 'Andrea Camilleri');
     }
 
     public function test_search_uses_real_italian_google_books_results_first(): void

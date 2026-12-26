@@ -18,6 +18,47 @@ use Illuminate\Support\Str;
 class BookController extends Controller
 {
     /**
+     * Suggest external books without dispatching import jobs.
+     */
+    public function suggestions(
+        Request $request,
+        OpenLibraryService $openLibraryService,
+        GoogleBooksService $googleBooksService
+    ): JsonResponse {
+        $query = trim((string) $request->query('q', ''));
+
+        if (mb_strlen($query) < 2) {
+            return response()->json([
+                'message' => 'Il parametro di ricerca "q" deve contenere almeno 2 caratteri.',
+                'errors' => [
+                    'q' => ['Il parametro "q" deve contenere almeno 2 caratteri.'],
+                ],
+            ], 422);
+        }
+
+        $suggestions = Cache::remember(
+            'book-suggestions:'.sha1(mb_strtolower($query)),
+            now()->addSeconds(60),
+            function () use ($query, $openLibraryService, $googleBooksService): array {
+                $books = $googleBooksService->searchItalianBooks($query);
+                if ($books === []) {
+                    $books = $openLibraryService->search($query);
+                }
+
+                return array_map(
+                    fn (array $book): array => [
+                        'title' => $book['title'],
+                        'author_names' => $book['author_names'] ?? [],
+                    ],
+                    array_slice($books, 0, 6)
+                );
+            }
+        );
+
+        return response()->json(['suggestions' => $suggestions]);
+    }
+
+    /**
      * Search books in local database, and fetch from Open Library if few results are found.
      */
     public function search(
@@ -36,14 +77,27 @@ class BookController extends Controller
             ], 422);
         }
 
+        $queryTokens = $this->searchTokens($query);
         $matchingAuthorIds = $this->matchingAuthorIds($query);
         $localBooks = Book::with(['authors', 'genres'])
-            ->where(function ($q) use ($query, $matchingAuthorIds) {
-                $q->where('title', 'like', "%{$query}%")
-                    ->orWhere('subtitle', 'like', "%{$query}%")
-                    ->orWhereHas('authors', function ($authorQuery) use ($query) {
-                        $authorQuery->where('name', 'like', "%{$query}%");
-                    });
+            ->where(function ($q) use ($query, $queryTokens, $matchingAuthorIds) {
+                if ($queryTokens === []) {
+                    $q->where('title', 'like', "%{$query}%")
+                        ->orWhere('subtitle', 'like', "%{$query}%")
+                        ->orWhereHas('authors', function ($authorQuery) use ($query) {
+                            $authorQuery->where('name', 'like', "%{$query}%");
+                        });
+                } else {
+                    foreach ($queryTokens as $token) {
+                        $q->where(function ($tokenQuery) use ($token) {
+                            $tokenQuery->where('title', 'like', "%{$token}%")
+                                ->orWhere('subtitle', 'like', "%{$token}%")
+                                ->orWhereHas('authors', function ($authorQuery) use ($token) {
+                                    $authorQuery->where('name', 'like', "%{$token}%");
+                                });
+                        });
+                    }
+                }
 
                 if ($matchingAuthorIds !== []) {
                     $q->orWhereHas(
@@ -69,6 +123,17 @@ class BookController extends Controller
                 now()->addSeconds(60),
                 fn (): array => $openLibraryService->search($query)
             );
+
+        if (! $isGoogleSearch) {
+            $searchResults = array_values(array_filter(
+                $searchResults,
+                fn (array $result): bool => $googleBooksService->matchesBookSearchQuery(
+                    $query,
+                    $result['title'],
+                    $result['author_names'] ?? []
+                )
+            ));
+        }
 
         $workerActive = Cache::has('books-import-worker-heartbeat');
         $importError = null;
@@ -175,8 +240,7 @@ class BookController extends Controller
      */
     private function matchingAuthorIds(string $query): array
     {
-        $tokens = preg_split('/[^a-z0-9]+/', mb_strtolower(Str::ascii($query))) ?: [];
-        $tokens = array_values(array_filter($tokens, fn (string $token): bool => $token !== ''));
+        $tokens = $this->searchTokens($query);
         $lookupToken = collect($tokens)
             ->filter(fn (string $token): bool => strlen($token) >= 2)
             ->sortByDesc(fn (string $token): int => strlen($token))
@@ -201,6 +265,16 @@ class BookController extends Controller
                 return true;
             })
             ->modelKeys();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function searchTokens(string $query): array
+    {
+        $tokens = preg_split('/[^a-z0-9]+/', mb_strtolower(Str::ascii($query))) ?: [];
+
+        return array_values(array_filter($tokens, fn (string $token): bool => $token !== ''));
     }
 
     private function normalizeSearchText(string $value): string
