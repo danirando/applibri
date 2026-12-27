@@ -28,8 +28,11 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
-    'nyt' => [
-        'books_api_key' => env('NYT_BOOKS_API_KEY'),
+    'apple_books' => [
+        'feed_url' => env(
+            'APPLE_BOOKS_FEED_URL',
+            'https://rss.marketingtools.apple.com/api/v2/it/books/top-paid/6/books.json'
+        ),
     ],
 
     'google_books' => [

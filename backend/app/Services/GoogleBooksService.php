@@ -159,28 +159,40 @@ class GoogleBooksService
             }
         }
 
-        $author = collect($authorNames)
-            ->first(fn ($name): bool => is_string($name) && trim($name) !== '');
+        $individualAuthors = $this->individualAuthorNames($authorNames);
+        $author = $individualAuthors[0] ?? null;
 
-        if (trim($title) === '' || ! is_string($author)) {
+        if (trim($title) === '' || $author === null) {
             return $isbnEdition ?? null;
         }
 
-        $items = $this->search([
-            'q' => "intitle:{$title} inauthor:{$author}",
-            'langRestrict' => 'it',
-            'maxResults' => 10,
-            'key' => $apiKey,
-        ]);
+        $textEdition = null;
+        $titleSearchSucceeded = false;
 
-        if ($items === null) {
-            return $isbnEdition ?? null;
+        foreach ($this->titleSearchVariants($title) as $searchTitle) {
+            $items = $this->search([
+                'q' => "intitle:{$searchTitle} inauthor:{$author}",
+                'langRestrict' => 'it',
+                'maxResults' => 10,
+                'key' => $apiKey,
+            ]);
+
+            if ($items === null) {
+                continue;
+            }
+
+            $titleSearchSucceeded = true;
+            $candidate = $this->bestItalianMatch($items, $title, $authorNames);
+
+            if ($candidate !== null && $candidate['description'] !== null) {
+                return $candidate;
+            }
+
+            $textEdition ??= $candidate;
         }
 
-        $textEdition = $this->bestItalianMatch($items, $title, $authorNames);
-
-        if ($textEdition !== null && $textEdition['description'] !== null) {
-            return $textEdition;
+        if (! $titleSearchSucceeded) {
+            return $textEdition ?? $isbnEdition ?? null;
         }
 
         if (
@@ -230,6 +242,44 @@ class GoogleBooksService
         }
 
         return $textEdition ?? $isbnEdition ?? null;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function titleSearchVariants(string $title): array
+    {
+        $baseTitle = preg_replace(
+            '/\s*\([^)]*\b(?:edition|edizione)\b[^)]*\)\s*$/iu',
+            '',
+            trim($title)
+        );
+        $variants = [trim($title)];
+
+        if (is_string($baseTitle) && trim($baseTitle) !== '' && trim($baseTitle) !== trim($title)) {
+            $variants[] = trim($baseTitle);
+        }
+
+        return array_values(array_unique($variants));
+    }
+
+    /**
+     * @param  array<int, string>  $authorNames
+     * @return array<int, string>
+     */
+    private function individualAuthorNames(array $authorNames): array
+    {
+        $individualAuthors = [];
+
+        foreach ($authorNames as $authorName) {
+            foreach (preg_split('/\s*(?:&|;|\band\b|\be\b)\s*/iu', trim($authorName)) ?: [] as $name) {
+                if ($name !== '') {
+                    $individualAuthors[] = $name;
+                }
+            }
+        }
+
+        return array_values(array_unique($individualAuthors));
     }
 
     /**
@@ -442,7 +492,7 @@ class GoogleBooksService
 
         $expectedAuthors = array_filter(array_map(
             fn ($author): string => is_string($author) ? $this->normalize($author) : '',
-            $authorNames
+            $this->individualAuthorNames($authorNames)
         ));
 
         foreach ($googleAuthors as $googleAuthor) {

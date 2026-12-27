@@ -18,19 +18,29 @@ interface Book {
   authors: { id: number; name: string }[];
 }
 
-async function safeFetchList(url: string): Promise<Book[]> {
+interface PopularBooksData {
+  books: Book[];
+  weekDate: string | null;
+}
+
+async function safeFetchPopular(url: string): Promise<PopularBooksData> {
   try {
     const res = await fetch(url);
-    if (!res.ok) return [];
+    if (!res.ok) return { books: [], weekDate: null };
     const json = await res.json();
-    return Array.isArray(json.data) ? json.data : [];
+    return {
+      books: Array.isArray(json.data) ? json.data : [],
+      weekDate:
+        typeof json.week_date?.popular === "string"
+          ? json.week_date.popular
+          : null,
+    };
   } catch {
-    return [];
+    return { books: [], weekDate: null };
   }
 }
 
 interface BestSellerData {
-  trending: Book[];
   bestSellers: Book[];
   weekDates: Record<string, string | null>;
 }
@@ -39,7 +49,7 @@ async function safeFetchBestSellers(url: string): Promise<BestSellerData> {
   try {
     const res = await fetch(url);
     if (!res.ok) {
-      return { trending: [], bestSellers: [], weekDates: {} };
+      return { bestSellers: [], weekDates: {} };
     }
 
     const json = await res.json();
@@ -50,21 +60,33 @@ async function safeFetchBestSellers(url: string): Promise<BestSellerData> {
     };
 
     return {
-      trending: getBooks("popular"),
-      bestSellers: getBooks("nyt"),
+      bestSellers: getBooks("apple-it-ebooks"),
       weekDates:
         json.week_date && typeof json.week_date === "object"
           ? json.week_date
           : {},
     };
   } catch {
-    return { trending: [], bestSellers: [], weekDates: {} };
+    return { bestSellers: [], weekDates: {} };
   }
 }
 
 export async function loader() {
   const apiUrl = import.meta.env.VITE_API_URL;
-  return safeFetchBestSellers(`${apiUrl}/best-sellers`);
+  const [bestSellerData, popularData] = await Promise.all([
+    safeFetchBestSellers(`${apiUrl}/best-sellers`),
+    safeFetchPopular(`${apiUrl}/best-sellers/popular`),
+  ]);
+  const weekDates: Record<string, string | null> = {
+    ...bestSellerData.weekDates,
+    popular: popularData.weekDate,
+  };
+
+  return {
+    ...bestSellerData,
+    trending: popularData.books,
+    weekDates,
+  };
 }
 
 function formatWeekDate(weekDate: string | null | undefined): string {
@@ -91,7 +113,13 @@ function formatWeekDate(weekDate: string | null | undefined): string {
   return `${day}-${month}-${year}`;
 }
 
-function BookCard({ book }: { book: Book }) {
+function BookCard({
+  book,
+  prioritizeCover = false,
+}: {
+  book: Book;
+  prioritizeCover?: boolean;
+}) {
   const author = book.authors?.[0]?.name;
 
   return (
@@ -99,7 +127,11 @@ function BookCard({ book }: { book: Book }) {
       to={`/books/${book.id}`}
       className="group flex min-w-0 items-start gap-3 rounded-lg p-2 transition-colors hover:bg-white/70">
       <div className="h-[72px] w-12 shrink-0 overflow-hidden rounded bg-gray-200">
-        <BookCoverImage src={book.cover_url} alt={book.title} />
+        <BookCoverImage
+          src={book.cover_url}
+          alt={book.title}
+          prioritize={prioritizeCover}
+        />
       </div>
       <div className="min-w-0 pt-0.5">
         <p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-gray-900 sm:text-base">
@@ -115,7 +147,13 @@ function BookCard({ book }: { book: Book }) {
   );
 }
 
-function BookGrid({ books }: { books: Book[] }) {
+function BookGrid({
+  books,
+  prioritizeCovers = false,
+}: {
+  books: Book[];
+  prioritizeCovers?: boolean;
+}) {
   if (books.length === 0) {
     return <p className="text-sm text-gray-500">Nessun libro disponibile.</p>;
   }
@@ -123,7 +161,11 @@ function BookGrid({ books }: { books: Book[] }) {
   return (
     <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-x-8">
       {books.map((book) => (
-        <BookCard key={book.id} book={book} />
+        <BookCard
+          key={book.id}
+          book={book}
+          prioritizeCover={prioritizeCovers}
+        />
       ))}
     </div>
   );
@@ -138,13 +180,13 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         <section className="mb-10">
           <div className="mb-4">
             <h2 className="text-xl font-medium text-[#285347]">
-              I più venduti del momento
+              I più venduti su Apple Books
             </h2>
             <p className="mt-1 text-sm text-gray-500">
-              Ultimo aggiornamento: {formatWeekDate(weekDates.nyt)}
+              Ultimo aggiornamento: {formatWeekDate(weekDates["apple-it-ebooks"])}
             </p>
           </div>
-          <BookGrid books={bestSellers} />
+          <BookGrid books={bestSellers} prioritizeCovers />
         </section>
 
         <section>

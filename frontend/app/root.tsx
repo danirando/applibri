@@ -13,6 +13,11 @@ import { Header } from "./components/Header";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
+  {
+    rel: "preconnect",
+    href: "https://is1-ssl.mzstatic.com",
+    crossOrigin: "anonymous",
+  },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",

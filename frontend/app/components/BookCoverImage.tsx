@@ -1,21 +1,38 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface BookCoverImageProps {
   src: string | null;
   alt: string;
   placeholderSize?: 24 | 28;
+  prioritize?: boolean;
 }
 
 export function BookCoverImage({
   src,
   alt,
   placeholderSize = 24,
+  prioritize = false,
 }: BookCoverImageProps) {
+  const imageRef = useRef<HTMLImageElement>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const hasCover = Boolean(src);
   const isLoaded = hasCover && loadedSrc === src;
   const hasFailed = !hasCover || failedSrc === src;
+
+  useEffect(() => {
+    const image = imageRef.current;
+
+    if (!image?.complete) {
+      return;
+    }
+
+    if (image.naturalWidth > 0) {
+      setLoadedSrc(src);
+    } else {
+      setFailedSrc(src);
+    }
+  }, [src]);
 
   return (
     <div className="relative h-full w-full">
@@ -49,6 +66,9 @@ export function BookCoverImage({
           key={src}
           src={src}
           alt={alt}
+          ref={imageRef}
+          fetchPriority={prioritize ? "high" : undefined}
+          loading={prioritize ? "eager" : undefined}
           onLoad={() => setLoadedSrc(src)}
           onError={() => setFailedSrc(src)}
           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${

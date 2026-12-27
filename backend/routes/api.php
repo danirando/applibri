@@ -14,6 +14,7 @@ Route::post('/login', [AuthController::class, 'login']);
 // Public Content routes
 Route::get('/articles', [ArticleController::class, 'index']);
 Route::get('/best-sellers', [BestSellerController::class, 'index']);
+Route::get('/best-sellers/popular', [BestSellerController::class, 'popular']);
 
 Route::prefix('books')->group(function () {
     Route::get('/suggestions', [BookController::class, 'suggestions']);

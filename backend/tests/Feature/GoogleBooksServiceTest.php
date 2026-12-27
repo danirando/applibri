@@ -117,6 +117,66 @@ class GoogleBooksServiceTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_it_retries_search_without_a_parenthetical_edition_suffix(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes*' => Http::sequence()
+                ->push([], 503)
+                ->push([
+                    'items' => [[
+                        'volumeInfo' => [
+                            'title' => 'Harry Potter e la Pietra Filosofale',
+                            'authors' => ['J. K. Rowling'],
+                            'language' => 'it',
+                            'description' => 'La trama del libro.',
+                        ],
+                    ]],
+                ]),
+        ]);
+
+        $description = app(GoogleBooksService::class)->getItalianDescription(
+            null,
+            'Harry Potter e la Pietra Filosofale (Enhanced Edition)',
+            ['J. K. Rowling']
+        );
+
+        $this->assertSame('La trama del libro.', $description);
+        Http::assertSent(fn ($request): bool => str_contains(
+            $request['q'],
+            'intitle:Harry Potter e la Pietra Filosofale inauthor:J. K. Rowling'
+        ));
+        Http::assertSentCount(2);
+    }
+
+    public function test_it_matches_a_google_edition_when_the_feed_author_has_multiple_contributors(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes*' => Http::response([
+                'items' => [[
+                    'volumeInfo' => [
+                        'title' => 'Harry Potter e la Pietra Filosofale',
+                        'authors' => ['J. K. Rowling'],
+                        'language' => 'it',
+                        'description' => 'La trama italiana.',
+                    ],
+                ]],
+            ]),
+        ]);
+
+        $description = app(GoogleBooksService::class)->getItalianDescription(
+            null,
+            'Harry Potter e la Pietra Filosofale (Enhanced Edition)',
+            ['J.K. Rowling & Marina Astrologo']
+        );
+
+        $this->assertSame('La trama italiana.', $description);
+        Http::assertSent(fn ($request): bool => str_contains(
+            $request['q'],
+            'inauthor:J.K. Rowling'
+        ) && ! str_contains($request['q'], 'Marina Astrologo'));
+        Http::assertSentCount(1);
+    }
+
     public function test_it_retries_a_discovered_italian_title_to_find_its_description(): void
     {
         Http::fake([
