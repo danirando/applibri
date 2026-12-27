@@ -5,6 +5,7 @@ import {
   useRevalidator,
 } from "react-router";
 import type { Route } from "./+types/search";
+import { BookCoverImage } from "../components/BookCoverImage";
 
 import "./search.css";
 
@@ -75,27 +76,7 @@ function BookCoverCard({
   const content = (
     <div className="group flex min-w-0 items-start gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-white/70">
       <div className="relative h-[84px] w-14 shrink-0 overflow-hidden rounded bg-gray-200">
-        {coverUrl ? (
-          <img
-            src={coverUrl}
-            alt={title}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-gray-400">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-            </svg>
-          </div>
-        )}
+        <BookCoverImage src={coverUrl} alt={title} />
       </div>
       <div className="min-w-0 pt-0.5">
         <p className="line-clamp-2 break-words text-base font-semibold leading-snug text-gray-900 sm:text-lg">

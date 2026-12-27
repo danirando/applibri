@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router";
 import type { Route } from "./+types/book-detail";
+import { BookCoverImage } from "../components/BookCoverImage";
 
 import "./book-detail.css";
 
@@ -77,27 +78,11 @@ export default function BookDetailPage({ loaderData }: Route.ComponentProps) {
         {/* Cover */}
         <div className="w-16 shrink-0 sm:w-20">
           <div className="aspect-[2/3] w-full overflow-hidden rounded bg-gray-200">
-            {book.cover_url ? (
-              <img
-                src={book.cover_url}
-                alt={book.title}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-gray-400">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="28"
-                  height="28"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5">
-                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                </svg>
-              </div>
-            )}
+            <BookCoverImage
+              src={book.cover_url}
+              alt={book.title}
+              placeholderSize={28}
+            />
           </div>
         </div>
 

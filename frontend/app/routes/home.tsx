@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/home";
+import { BookCoverImage } from "../components/BookCoverImage";
 
 import "./home.css";
 
@@ -98,27 +99,7 @@ function BookCard({ book }: { book: Book }) {
       to={`/books/${book.id}`}
       className="group flex min-w-0 items-start gap-3 rounded-lg p-2 transition-colors hover:bg-white/70">
       <div className="h-[72px] w-12 shrink-0 overflow-hidden rounded bg-gray-200">
-        {book.cover_url ? (
-          <img
-            src={book.cover_url}
-            alt={book.title}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-gray-400">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-            </svg>
-          </div>
-        )}
+        <BookCoverImage src={book.cover_url} alt={book.title} />
       </div>
       <div className="min-w-0 pt-0.5">
         <p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-gray-900 sm:text-base">
